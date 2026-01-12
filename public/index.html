@@ -1,0 +1,240 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>AnonChat • Private Room</title>
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+<style>
+:root{
+  --bg:#0f172a;
+  --panel:#111827;
+  --border:#1f2937;
+  --text:#e5e7eb;
+  --accent:#10a37f;
+}
+
+*{box-sizing:border-box;font-family:system-ui}
+
+body{
+  margin:0;
+  background:var(--bg);
+  color:var(--text);
+  height:100vh;
+}
+
+.app{
+  width:100vw;
+  height:100vh;
+  display:flex;
+  flex-direction:column;
+  background:var(--panel);
+}
+
+.header{
+  padding:14px;
+  text-align:center;
+  font-weight:600;
+  border-bottom:1px solid var(--border);
+}
+
+.controls{
+  display:flex;
+  gap:6px;
+  padding:10px;
+}
+
+.controls input{
+  flex:1;
+  background:#020617;
+  border:1px solid var(--border);
+  color:var(--text);
+  padding:8px;
+  border-radius:8px;
+}
+
+button{
+  background:var(--accent);
+  border:none;
+  color:white;
+  padding:8px 14px;
+  border-radius:8px;
+  cursor:pointer;
+}
+
+button.secondary{
+  background:#020617;
+  border:1px solid var(--border);
+}
+
+.chat{
+  flex:1;
+  padding:12px;
+  overflow-y:auto;
+  display:flex;
+  flex-direction:column;
+}
+
+.msg{
+  max-width:70%;
+  padding:10px;
+  margin-bottom:10px;
+  border-radius:12px;
+  background:#020617;
+}
+
+.msg.me{
+  margin-left:auto;
+  background:var(--accent);
+  color:white;
+}
+
+.footer{
+  display:flex;
+  gap:6px;
+  padding:10px;
+  border-top:1px solid var(--border);
+}
+
+.footer input{
+  flex:1;
+  padding:8px;
+  background:#020617;
+  border:1px solid var(--border);
+  color:var(--text);
+  border-radius:8px;
+}
+</style>
+</head>
+
+<body>
+
+<div class="app">
+  <div class="header">AnonChat • Private Room</div>
+
+  <div class="controls">
+    <button id="createRoom">Create</button>
+    <input id="roomId" placeholder="Room ID">
+    <button id="joinRoom" class="secondary">Join</button>
+  </div>
+
+  <div id="chat" class="chat"></div>
+
+  <div class="footer">
+    <input id="message" placeholder="Type a message…">
+    <button id="send">Send</button>
+  </div>
+
+  <div class="controls">
+    <input type="file" id="file">
+    <button id="upload" class="secondary">Upload</button>
+  </div>
+</div>
+
+<script src="/socket.io/socket.io.js"></script>
+<script>
+const socket = io();
+let room = "";
+const chat = document.getElementById("chat");
+
+function addMsg(text, me){
+  const d = document.createElement("div");
+  d.className = "msg" + (me ? " me" : "");
+  d.innerHTML = text;
+  chat.appendChild(d);
+  chat.scrollTop = chat.scrollHeight;
+}
+
+/* ======================
+   CREATE ROOM
+====================== */
+createRoom.onclick = async () => {
+  const r = await fetch("/create-room");
+  const d = await r.json();
+  roomId.value = d.roomId;
+  alert("Room created. Share this Room ID.");
+};
+
+/* ======================
+   JOIN ROOM
+====================== */
+function joinRoomFn(){
+  room = roomId.value.trim();
+  if (!room) return;
+  socket.emit("join-room", { roomId: room });
+  addMsg("Joined room", false);
+}
+joinRoom.onclick = joinRoomFn;
+
+/* ======================
+   SEND MESSAGE
+====================== */
+function sendMsgFn(){
+  const m = message.value.trim();
+  if (!m || !room) return;
+
+  socket.emit("send-message", {
+    roomId: room,
+    text: m
+  });
+
+  message.value = "";
+}
+send.onclick = sendMsgFn;
+
+/* ======================
+   RECEIVE MESSAGE
+====================== */
+socket.on("chat-message", d => {
+  const isMe = d.senderId === socket.id;
+
+  if (d.type === "text") {
+    addMsg(d.text, isMe);
+  }
+
+  if (d.type === "file") {
+    addMsg(
+      `<a href="${d.url}" download>📎 Download file</a>`,
+      isMe
+    );
+  }
+});
+
+/* ======================
+   UPLOAD FILE
+====================== */
+async function uploadFileFn(){
+  if (!room) return alert("Join room first");
+  const f = file.files[0];
+  if (!f) return;
+
+  const fd = new FormData();
+  fd.append("file", f);
+  fd.append("roomId", room);
+  fd.append("senderId", socket.id);
+
+  await fetch("/upload", { method:"POST", body: fd });
+
+  addMsg(`📎 ${f.name}`, true);
+  file.value = "";
+}
+upload.onclick = uploadFileFn;
+
+/* ======================
+   ENTER KEY SUPPORT 🔥
+====================== */
+roomId.addEventListener("keydown", e => {
+  if (e.key === "Enter") joinRoomFn();
+});
+
+message.addEventListener("keydown", e => {
+  if (e.key === "Enter") sendMsgFn();
+});
+
+file.addEventListener("keydown", e => {
+  if (e.key === "Enter") uploadFileFn();
+});
+</script>
+
+</body>
+</html>
