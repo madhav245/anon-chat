@@ -3,57 +3,62 @@ const http = require("http");
 const { Server } = require("socket.io");
 const multer = require("multer");
 const path = require("path");
+const fs = require("fs");
 
 const app = express();
 const server = http.createServer(app);
 const io = new Server(server);
 
-app.use(express.static("public"));
-app.use("/uploads", express.static("uploads"));
+// ---------- ENSURE uploads FOLDER EXISTS ----------
+const uploadDir = path.join(__dirname, "uploads");
+if (!fs.existsSync(uploadDir)) {
+  fs.mkdirSync(uploadDir);
+}
 
-/* =========================
-   MULTER CONFIG
-========================= */
+// ---------- STATIC FILES ----------
+app.use(express.static("public"));
+app.use("/uploads", express.static(uploadDir));
+
+// ---------- MULTER CONFIG ----------
 const storage = multer.diskStorage({
   destination: (req, file, cb) => {
-    cb(null, "uploads/");
+    cb(null, "uploads");
   },
   filename: (req, file, cb) => {
-    const ext = path.extname(file.originalname);
-    const uniqueName = Date.now() + "-" + Math.round(Math.random() * 1e9);
-    cb(null, uniqueName + ext);
+    cb(null, Date.now() + "-" + file.originalname);
   }
 });
 
 const upload = multer({ storage });
 
-/* =========================
-   CREATE ROOM
-========================= */
+// ---------- CREATE ROOM ----------
 app.get("/create-room", (req, res) => {
   const roomId = Math.floor(100 + Math.random() * 900).toString();
   res.json({ roomId });
 });
 
-/* =========================
-   FILE UPLOAD
-========================= */
+// ---------- FILE UPLOAD ----------
 app.post("/upload", upload.single("file"), (req, res) => {
   const { roomId, senderId } = req.body;
 
+  if (!req.file) {
+    return res.status(400).json({ error: "File not received" });
+  }
+
+  const fileUrl = `/uploads/${req.file.filename}`;
+
   io.to(roomId).emit("chat-message", {
     type: "file",
-    url: "/uploads/" + req.file.filename,
+    url: fileUrl,
+    filename: req.file.originalname,
     sender: "Anonymous",
     senderId
   });
 
-  res.sendStatus(200);
+  res.json({ success: true });
 });
 
-/* =========================
-   SOCKET
-========================= */
+// ---------- SOCKET ----------
 io.on("connection", socket => {
 
   socket.on("join-room", ({ roomId }) => {
@@ -71,11 +76,8 @@ io.on("connection", socket => {
 
 });
 
-/* =========================
-   SERVER (PORT FIX ✅)
-========================= */
+// ---------- START SERVER ----------
 const PORT = process.env.PORT || 3000;
-
 server.listen(PORT, () => {
   console.log("✅ Server running on port", PORT);
 });
